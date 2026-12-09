@@ -1,0 +1,6 @@
+*.key
+*.pem
+*.crt
+.env
+secrets/
+passwords.txt
