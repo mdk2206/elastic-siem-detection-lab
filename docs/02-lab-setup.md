@@ -9,7 +9,7 @@ Dựng máy chủ Elasticsearch và Kibana trên Ubuntu Server để làm nền 
 |---|---|
 | Phần mềm ảo hóa | VMware Workstation Pro |
 | Hệ điều hành | Ubuntu Server 24.04 LTS |
-| RAM | 8 GB |
+| RAM | 6 GB |
 | CPU | 4 nhân |
 | Ổ đĩa | 60 GB |
 | Mạng | Card 1: NAT, Card 2: Host-only |
