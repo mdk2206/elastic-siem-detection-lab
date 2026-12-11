@@ -1,7 +1,7 @@
 # Elastic SIEM Detection Lab
 
-Dựng SIEM bằng Elastic Stack và thực hành viết, kiểm thử rule phát hiện tấn công
-trên máy Windows và Linux trong môi trường lab riêng.
+Dựng SIEM bằng Elastic Stack, mô phỏng tấn công trên máy Windows và Linux, rồi viết và kiểm thử
+rule phát hiện trong môi trường lab riêng.
 
 ## Mục tiêu
 - Dựng hệ thống SIEM hoàn chỉnh bằng Elastic Stack.
@@ -14,22 +14,48 @@ trên máy Windows và Linux trong môi trường lab riêng.
 | Máy | Hệ điều hành | Vai trò | RAM |
 |---|---|---|---|
 | elastic-server | Ubuntu Server 24.04 LTS | Elasticsearch, Kibana, Fleet Server | 6 GB |
-| win-victim | Windows 10 Pro | Máy nạn nhân chính | 4 GB |
+| win-victim | Windows 10 Pro | Máy nạn nhân chính, nơi chạy mô phỏng tấn công | 4 GB |
 | linux-victim | Ubuntu Server 24.04 LTS | Máy nạn nhân phụ | 2 GB |
 
 Các máy chạy trên VMware Workstation Pro, nối với nhau qua mạng Host-only.
 Elastic Agent trên hai máy nạn nhân nhận cấu hình từ Fleet Server và gửi log về Elasticsearch.
 
-## Kết quả hiện tại
-Log xác thực của cả hai máy đã về Kibana: Event 4625 (đăng nhập thất bại) trên Windows
-và các bản ghi SSH thất bại từ `auth.log` trên Linux.
-
 ![Ba agent ở trạng thái Healthy](images/logs/fleet-agents-healthy.png)
+
+## Kết quả hiện tại
+
+### Thu log
+Log xác thực của cả hai máy đã về Kibana: Event 4625 (đăng nhập thất bại) trên Windows và các bản ghi
+SSH thất bại từ `auth.log` trên Linux.
+
+### Mô phỏng tấn công trên Windows (khi chưa có rule)
+Sáu kỹ thuật đã được mô phỏng và ghi lại. Cả sáu đều để lại log trong Elasticsearch nhưng
+**không có cảnh báo nào được sinh ra**, vì chưa bật rule phát hiện nào.
+
+| Kỹ thuật | Mã ATT&CK | Sự kiện quan sát được | Cảnh báo |
+|---|---|---|---|
+| Brute force | T1110.001 | 4625 × 10 | Không |
+| Tạo tài khoản (cmd và PowerShell) | T1136.001 | 4688, 4720, 4722 | Không |
+| Thêm user vào nhóm admin | T1098 | 4688, 4732, 4733, 4726 | Không |
+| Liệt kê tài khoản | T1087.001 | 4688 | Không |
+| Xóa Security log | T1070.001 | 4688, 1102 | Không |
+
+Điểm đáng chú ý rút ra từ dữ liệu thật:
+- Hai cách tạo tài khoản khác nhau (`net user` và `New-LocalUser`) để lại cùng cặp Event 4720 và 4722,
+  nhưng dòng lệnh trong 4688 khác nhau, nên rule dựa trên dòng lệnh dễ bỏ sót.
+- Mỗi tài khoản mới tự động được thêm vào nhóm `Users` và sinh Event 4732, nên rule phát hiện thêm vào
+  nhóm admin phải lọc đúng nhóm `Administrators`.
+- Event 4732 chỉ có SID của thành viên, không có tên tài khoản.
+- Lệnh xóa Security log vẫn còn trong Elasticsearch dù log cục bộ đã bị xóa.
+
+Báo cáo đầy đủ: [docs/04-attack-simulation.md](docs/04-attack-simulation.md).
 
 ## Tiến độ
 - [x] Giai đoạn 1: Dựng Elastic Stack
 - [x] Giai đoạn 2: Thu log từ Windows và Linux
 - [ ] Giai đoạn 3: Mô phỏng tấn công
+  - [x] Windows: brute force, tạo tài khoản, thêm vào nhóm admin, liệt kê tài khoản, xóa log
+  - [ ] Linux: SSH brute force
 - [ ] Giai đoạn 4: Viết và kiểm thử rule
 - [ ] Giai đoạn 5: Tinh chỉnh và báo cáo
 
@@ -40,22 +66,27 @@ và các bản ghi SSH thất bại từ `auth.log` trên Linux.
 | VMware Workstation Pro | Chạy các máy ảo | Đang dùng |
 | Elasticsearch, Kibana (9.x) | Lưu trữ, tìm kiếm và giao diện SIEM | Đang dùng |
 | Fleet Server, Elastic Agent (9.6.0) | Thu log từ máy nạn nhân | Đang dùng |
-| Atomic Red Team | Mô phỏng tấn công | Dự kiến |
+| Atomic Red Team (Invoke-AtomicRedTeam) | Mô phỏng tấn công | Đang dùng |
 | Sigma | Viết rule độc lập nền tảng | Dự kiến |
 
 ## Cấu trúc repo
 
 ```
-├── docs/        Tài liệu từng giai đoạn
-├── images/      Ảnh chụp màn hình dùng trong tài liệu
+├── docs/                    Tài liệu từng giai đoạn
+├── attack-simulations/      Danh sách và cách chạy các bài mô phỏng tấn công
+├── images/                  Ảnh chụp màn hình dùng trong tài liệu
 └── README.md
 ```
 
-Các thư mục cho rule, mô phỏng tấn công và báo cáo sẽ được bổ sung khi làm đến các giai đoạn tương ứng.
+Các thư mục cho rule phát hiện và báo cáo tổng kết sẽ được bổ sung khi làm đến các giai đoạn tương ứng.
 
 ## Tài liệu chi tiết
 - [Dựng Elastic Stack](docs/02-lab-setup.md)
 - [Thu log từ máy Windows và Linux](docs/03-log-onboarding.md)
+- [Mô phỏng tấn công trên Windows](docs/04-attack-simulation.md)
+- [Danh sách bài mô phỏng và cách chạy lại](attack-simulations/atomic-tests.md)
 
 ## Lưu ý
 Toàn bộ thực hành diễn ra trong môi trường lab riêng, trên máy ảo do mình tự dựng.
+Windows Defender Real-time protection được tắt trên máy ảo `win-victim` để chạy công cụ mô phỏng;
+không làm điều này trên máy thật.
