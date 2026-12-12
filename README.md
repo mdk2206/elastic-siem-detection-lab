@@ -25,27 +25,29 @@ Elastic Agent trên hai máy nạn nhân nhận cấu hình từ Fleet Server v�
 ## Kết quả hiện tại
 
 ### Thu log
-Log xác thực của cả hai máy đã về Kibana: Event 4625 (đăng nhập thất bại) trên Windows và các bản ghi
-SSH thất bại từ `auth.log` trên Linux.
+Log xác thực của cả hai máy đã về Kibana: Event 4625 (đăng nhập thất bại) trên Windows và các
+bản ghi SSH thất bại từ `auth.log` trên Linux.
 
-### Mô phỏng tấn công trên Windows (khi chưa có rule)
-Sáu kỹ thuật đã được mô phỏng và ghi lại. Cả sáu đều để lại log trong Elasticsearch nhưng
-**không có cảnh báo nào được sinh ra**, vì chưa bật rule phát hiện nào.
+### Mô phỏng tấn công (khi chưa có rule)
+Bảy kỹ thuật đã được mô phỏng trên cả hai máy nạn nhân và ghi lại. Tất cả đều để lại log trong
+Elasticsearch nhưng **không có cảnh báo nào được sinh ra**, vì chưa bật rule phát hiện nào.
 
-| Kỹ thuật | Mã ATT&CK | Sự kiện quan sát được | Cảnh báo |
-|---|---|---|---|
-| Brute force | T1110.001 | 4625 × 10 | Không |
-| Tạo tài khoản (cmd và PowerShell) | T1136.001 | 4688, 4720, 4722 | Không |
-| Thêm user vào nhóm admin | T1098 | 4688, 4732, 4733, 4726 | Không |
-| Liệt kê tài khoản | T1087.001 | 4688 | Không |
-| Xóa Security log | T1070.001 | 4688, 1102 | Không |
+| Kỹ thuật | Mã ATT&CK | Máy | Sự kiện quan sát được | Cảnh báo |
+|---|---|---|---|---|
+| Brute force | T1110.001 | Windows | 4625 × 10 | Không |
+| Tạo tài khoản (cmd và PowerShell) | T1136.001 | Windows | 4688, 4720, 4722 | Không |
+| Thêm user vào nhóm admin | T1098 | Windows | 4688, 4732, 4733, 4726 | Không |
+| Liệt kê tài khoản | T1087.001 | Windows | 4688 | Không |
+| Xóa Security log | T1070.001 | Windows | 4688, 1102 | Không |
+| SSH brute force | T1110.001 | Linux | `ssh_login`, `authentication_failure` | Không |
 
 Điểm đáng chú ý rút ra từ dữ liệu thật:
-- Hai cách tạo tài khoản khác nhau (`net user` và `New-LocalUser`) để lại cùng cặp Event 4720 và 4722,
-  nhưng dòng lệnh trong 4688 khác nhau, nên rule dựa trên dòng lệnh dễ bỏ sót.
-- Mỗi tài khoản mới tự động được thêm vào nhóm `Users` và sinh Event 4732, nên rule phát hiện thêm vào
-  nhóm admin phải lọc đúng nhóm `Administrators`.
-- Event 4732 chỉ có SID của thành viên, không có tên tài khoản.
+- Hai cách tạo tài khoản khác nhau (`net user` và `New-LocalUser`) để lại cùng cặp Event 4720 và
+  4722, nhưng dòng lệnh trong 4688 khác nhau, nên rule dựa trên dòng lệnh dễ bỏ sót.
+- Mỗi tài khoản mới tự động được thêm vào nhóm `Users` và sinh Event 4732, nên rule phát hiện
+  thêm vào nhóm admin phải lọc đúng nhóm `Administrators`.
+- Trên Linux, `event.action` giống nhau (`ssh_login`) cho cả việc dò tài khoản lẫn dò mật khẩu;
+  phải dựa vào nội dung log để phân biệt.
 - Lệnh xóa Security log vẫn còn trong Elasticsearch dù log cục bộ đã bị xóa.
 
 Báo cáo đầy đủ: [docs/04-attack-simulation.md](docs/04-attack-simulation.md).
@@ -53,9 +55,7 @@ Báo cáo đầy đủ: [docs/04-attack-simulation.md](docs/04-attack-simulation
 ## Tiến độ
 - [x] Giai đoạn 1: Dựng Elastic Stack
 - [x] Giai đoạn 2: Thu log từ Windows và Linux
-- [ ] Giai đoạn 3: Mô phỏng tấn công
-  - [x] Windows: brute force, tạo tài khoản, thêm vào nhóm admin, liệt kê tài khoản, xóa log
-  - [ ] Linux: SSH brute force
+- [x] Giai đoạn 3: Mô phỏng tấn công (Windows và Linux)
 - [ ] Giai đoạn 4: Viết và kiểm thử rule
 - [ ] Giai đoạn 5: Tinh chỉnh và báo cáo
 
@@ -66,7 +66,7 @@ Báo cáo đầy đủ: [docs/04-attack-simulation.md](docs/04-attack-simulation
 | VMware Workstation Pro | Chạy các máy ảo | Đang dùng |
 | Elasticsearch, Kibana (9.x) | Lưu trữ, tìm kiếm và giao diện SIEM | Đang dùng |
 | Fleet Server, Elastic Agent (9.6.0) | Thu log từ máy nạn nhân | Đang dùng |
-| Atomic Red Team (Invoke-AtomicRedTeam) | Mô phỏng tấn công | Đang dùng |
+| Atomic Red Team (Invoke-AtomicRedTeam) | Mô phỏng tấn công trên Windows | Đang dùng |
 | Sigma | Viết rule độc lập nền tảng | Dự kiến |
 
 ## Cấu trúc repo
@@ -83,7 +83,7 @@ Các thư mục cho rule phát hiện và báo cáo tổng kết sẽ được b
 ## Tài liệu chi tiết
 - [Dựng Elastic Stack](docs/02-lab-setup.md)
 - [Thu log từ máy Windows và Linux](docs/03-log-onboarding.md)
-- [Mô phỏng tấn công trên Windows](docs/04-attack-simulation.md)
+- [Mô phỏng tấn công trên Windows và Linux](docs/04-attack-simulation.md)
 - [Danh sách bài mô phỏng và cách chạy lại](attack-simulations/atomic-tests.md)
 
 ## Lưu ý

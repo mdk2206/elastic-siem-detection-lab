@@ -1,15 +1,16 @@
-# Danh sách mô phỏng tấn công (Windows)
+# Danh sách mô phỏng tấn công
 
-Đây là "công thức" để chạy lại các bài mô phỏng trên máy `win-victim`.
+Đây là "công thức" để chạy lại các bài mô phỏng trên `win-victim` và `linux-victim`.
 Kết quả quan sát được ghi riêng trong [docs/04-attack-simulation.md](../docs/04-attack-simulation.md).
 
 ## Nguyên tắc an toàn
-- Chỉ chạy trên máy ảo cô lập `win-victim`, luôn chụp snapshot trước khi bắt đầu.
+- Chỉ chạy trên máy ảo cô lập, luôn chụp snapshot trước khi bắt đầu.
 - Đọc `-ShowDetails` trước khi chạy bất kỳ bài test nào của Atomic Red Team.
-- Luôn chỉ định `-TestNumbers`. Chạy `Invoke-AtomicTest <mã>` không kèm số sẽ chạy toàn bộ
-  các bài của kỹ thuật đó.
+- Luôn chỉ định `-TestNumbers`. Chạy `Invoke-AtomicTest <mã>` không kèm số sẽ chạy toàn bộ các bài của kỹ thuật đó.
 - Dọn dẹp ngay sau mỗi bài (`-Cleanup` hoặc lệnh xóa thủ công) và kiểm tra bằng `net user`.
 - Không dùng mật khẩu thật. Khi bật ghi dòng lệnh, mật khẩu trong lệnh `net user` hiện nguyên văn trong log.
+
+# Phần A: Windows (`win-victim`)
 
 ## Chuẩn bị môi trường
 
@@ -91,7 +92,7 @@ Import-Module "C:\AtomicRedTeam\invoke-atomicredteam\Invoke-AtomicRedTeam.psd1" 
 | 5 | Ghi lại mã event và tên trường quan trọng |
 | 6 | Dọn dẹp và kiểm tra bằng `net user` |
 
-## Danh sách kỹ thuật
+## Danh sách kỹ thuật Windows
 
 | # | Kỹ thuật | Mã ATT&CK | Cách chạy |
 |---|---|---|---|
@@ -102,7 +103,7 @@ Import-Module "C:\AtomicRedTeam\invoke-atomicredteam\Invoke-AtomicRedTeam.psd1" 
 | 5 | Liệt kê tài khoản | T1087.001 | Lệnh `net user`, `whoami /all` (thủ công) |
 | 6 | Xóa Windows Event Log | T1070.001 | Lệnh `wevtutil` (thủ công) |
 
-## Chi tiết từng kỹ thuật
+## Chi tiết từng kỹ thuật Windows
 
 ### 1. Brute force (T1110.001)
 Thử 10 mật khẩu sai vào chính máy bằng tài khoản không tồn tại:
@@ -168,7 +169,39 @@ wevtutil cl Security
 
 Lệnh này xóa Security log trên máy Windows. Các sự kiện đã được agent gửi trước đó vẫn nằm trong Elasticsearch.
 
+# Phần B: Linux (`linux-victim`)
+
+## Chuẩn bị
+Chụp snapshot `linux-victim` trước khi mô phỏng (`03-linux-before-attack`).
+
+## 7. SSH brute force (T1110.001)
+Khác với Windows (tấn công cục bộ), kỹ thuật này mô phỏng **từ máy thật** tới `linux-victim`,
+qua mạng Host-only, gần với tấn công thật hơn.
+
+Trên máy Windows, OpenSSH Client đọc mật khẩu từ bàn phím thật, nên không dẫn được mật khẩu
+qua pipe một cách đáng tin cậy. Cách mô phỏng dùng trong lab là gõ tay nhiều lần:
+
+```powershell
+Get-Date
+ssh nguoila@192.168.44.130
+```
+
+Gõ một mật khẩu sai, Enter, lặp lại khi SSH hỏi lại (tối đa 3 lần mỗi kết nối), để SSH tự ngắt
+kết nối. Gọi lại lệnh bằng phím mũi tên lên và lặp lại toàn bộ vài lần để có đủ dữ liệu.
+
+Lặp lại với một tài khoản có thật trên `linux-victim` (lấy bằng lệnh `whoami` khi SSH vào bằng
+mật khẩu đúng), để mô phỏng kiểu tấn công khác: kẻ tấn công đã biết tên tài khoản, chỉ dò mật khẩu.
+
+```powershell
+Get-Date
+ssh khangg@192.168.44.130
+```
+
+Dọn dẹp: không cần, không có tài khoản nào được tạo.
+
 ## Truy vấn KQL dùng để kiểm tra
+
+### Windows
 
 | Mục đích | Truy vấn |
 |---|---|
@@ -179,6 +212,14 @@ Lệnh này xóa Security log trên máy Windows. Các sự kiện đã được
 | Xóa tài khoản | `data_stream.dataset : "system.security" and event.code : "4726"` |
 | Dòng lệnh chứa chuỗi | `data_stream.dataset : "system.security" and event.code : "4688" and process.command_line : *<chuỗi>*` |
 | Xóa log | `data_stream.dataset : "system.security" and event.code : "1102"` |
+
+### Linux
+
+| Mục đích | Truy vấn |
+|---|---|
+| Mọi lần đăng nhập thất bại | `data_stream.dataset : "system.auth" and host.name : "linux-victim" and event.outcome : "failure"` |
+| Dò tài khoản không tồn tại | thêm `and message : "invalid user"` |
+| Dò mật khẩu tài khoản thật | thêm `and user.name : "khangg"` |
 
 Luôn thêm điều kiện `data_stream.dataset`, vì có sự kiện mang mã 4625 nhưng không thuộc
 log Security (xem mục Vấn đề gặp phải trong báo cáo).
