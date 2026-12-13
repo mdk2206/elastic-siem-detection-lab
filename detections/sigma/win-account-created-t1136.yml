@@ -1,0 +1,29 @@
+title: Windows Local Account Created
+id: b474b552-a878-4843-b13f-55a86a293ec1
+status: experimental
+description: >
+  Phát hiện khi một tài khoản local mới được tạo trên Windows (Event 4720).
+  Quan sát ở giai đoạn 3 xác nhận cả tạo bằng command prompt (net user) lẫn
+  PowerShell (New-LocalUser) đều sinh Event 4720 với cùng dạng, nên rule này
+  bắt được cả hai cách.
+references:
+  - https://attack.mitre.org/techniques/T1136/001/
+author: Lab cá nhân
+date: 2026/12/13
+tags:
+  - attack.persistence
+  - attack.t1136.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    event.code: 4720
+  condition: selection
+level: low
+falsepositives:
+  - Quản trị viên tạo tài khoản hợp lệ cho nhân viên mới hoặc tài khoản dịch vụ
+fields:
+  - host.name
+  - user.name
+  - user.target.name

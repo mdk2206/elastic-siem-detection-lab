@@ -5,7 +5,7 @@ Theo dõi tiến độ viết rule cho từng kỹ thuật đã mô phỏng ở 
 | Kỹ thuật | Mã ATT&CK | Rule trong Kibana | Loại rule | Trạng thái | Kiểm thử |
 |---|---|---|---|---|---|
 | Brute force (Windows) | T1110.001 | SIGMA - Windows Brute Force Logon Failures (correlation) | Threshold | Hoạt động | Alert bắn đúng, risk score 47 |
-| Tạo tài khoản local | T1136.001 | — | — | Chưa làm | — |
+| Tạo tài khoản local | T1136.001 | SIGMA - Windows Local Account Created | Query | Hoạt động | Alert bắn cho cả 2 cách tạo (cmd và PowerShell), risk score 21 |
 | Thêm vào nhóm admin | T1098 | — | — | Chưa làm | — |
 | Liệt kê tài khoản | T1087.001 | — | — | Chưa làm | — |
 | Xóa Security log | T1070.001 | — | — | Chưa làm | — |
@@ -23,3 +23,15 @@ Theo dõi tiến độ viết rule cho từng kỹ thuật đã mô phỏng ở 
 - **MITRE ATT&CK:** Credential Access (TA0006) → Brute Force (T1110) → Password Guessing (T1110.001)
 - **Kết quả kiểm thử:** Chạy 10 lần `net use` sai mật khẩu trên `win-victim`, rule bắn 1 alert,
   `kibana.alert.threshold_result.count: 10`, `host.name: win-victim`, risk score 47.
+
+### SIGMA - Windows Local Account Created
+- **Index patterns:** `logs-*`, `winlogbeat-*` (cùng 7 mẫu mặc định khác do `siem_rule_ndjson` tự sinh)
+- **Custom query:** `event.code:4720`
+- **Query language:** Lucene
+- **Rule type:** Query
+- **Schedule:** chạy mỗi 1 phút, look-back thêm 1 phút
+- **MITRE ATT&CK:** Persistence (TA0003) → Create Account (T1136) → Local Account (T1136.001)
+- **Kết quả kiểm thử:** Chạy riêng hai bài tạo tài khoản (Atomic Red Team test 4 và 5), rule bắn
+  2 alert riêng biệt, `user.target.name` đúng là `T1136.001_CMD` và `T1136.001_PowerShell`,
+  risk score 21 cho cả hai. Xác nhận một rule dựa trên Event 4720 bắt được cả hai cách tạo
+  tài khoản mà không cần viết riêng theo dòng lệnh.

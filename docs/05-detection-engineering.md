@@ -121,11 +121,93 @@ Sau khoảng 2 phút, Security, Alerts bắn một alert **Medium** (risk score 
 
 *Hình 3: Cấu hình cuối cùng của rule sau khi chỉnh sửa*
 
+## Rule 2: Windows Local Account Created (T1136.001)
+
+### Viết rule Sigma
+Khác với rule 1, kỹ thuật này không cần đếm ngưỡng: chỉ một Event 4720 là đủ đáng báo. Giai
+đoạn 3 đã xác nhận cả hai cách tạo tài khoản (command prompt qua `net user`, PowerShell qua
+`New-LocalUser`) đều sinh Event 4720 với cấu trúc giống nhau, nên rule chỉ cần bắt đúng
+`event.code: 4720` là bắt được cả hai. File đầy đủ tại
+[detections/sigma/win-account-created-t1136.yml](../detections/sigma/win-account-created-t1136.yml).
+
+Rule viết thẳng bằng tên trường ECS thật (`event.code`) thay vì tên trường Sigma chuẩn
+(`EventID`), để tránh lặp lại lỗi pipeline dịch sai trường như ở rule 1.
+
+### Chuyển đổi
+
+```powershell
+sigma convert -t lucene -f siem_rule_ndjson detections\sigma\win-account-created-t1136.yml -s --without-pipeline -o detections\elastic\win-account-created-t1136.ndjson
+```
+
+Dùng `--without-pipeline` vì rule đã viết thẳng theo tên trường ECS thật. Dùng cờ `-o` của
+`sigma convert` để ghi file UTF-8 không BOM, thay vì gọi `Out-File` hay `.NET` trực tiếp
+(xem lý do ở phần Vấn đề gặp phải).
+
+### Lỗi gặp phải khi import
+
+#### ID trong file Sigma không đúng chuẩn UUID v4
+- **Hiện tượng:** Import báo "Failed to import 1 rule" với mã 400 (`id: Invalid UUID`).
+- **Nguyên nhân:** Giá trị `id` trong tệp Sigma `.yml` được đặt thủ công nên sai quy chuẩn
+  UUID RFC 4122 — ký tự đầu của nhóm thứ 3 phải là `4` và ký tự đầu nhóm thứ 4 phải là
+  `8`, `9`, `a` hoặc `b`, trong khi giá trị tự gõ tay không tuân theo cấu trúc này.
+- **Cách xử lý:** Sinh UUID hợp lệ bằng `[guid]::NewGuid()` trong PowerShell thay vì tự gõ
+  tay, thay `id` trong file `.yml`, convert lại, rồi import lại.
+
+#### Gọi .NET trực tiếp với đường dẫn tương đối bị lỗi
+- **Hiện tượng:** `[System.IO.File]::WriteAllLines("detections\elastic\...")` báo
+  "Could not find a part of the path 'C:\Users\PC\detections\elastic\...'".
+- **Nguyên nhân:** Gọi thẳng phương thức `.NET` không dùng thư mục hiện tại của PowerShell
+  làm gốc cho đường dẫn tương đối, khác với các cmdlet PowerShell thông thường.
+- **Cách xử lý:** Dùng cờ `-o` sẵn có của `sigma convert` để ghi file, thay vì gọi `.NET`
+  trực tiếp. Kiểm tra file không có BOM bằng
+  `[System.IO.File]::ReadAllBytes(...)[0..2]`, ba byte đầu phải là `123 34 105` (ký tự `{"i`).
+
+### Cấu hình cuối cùng
+
+| Mục | Giá trị |
+|---|---|
+| Index patterns | `logs-*`, `winlogbeat-*` (cùng 7 mẫu mặc định khác do `siem_rule_ndjson` tự sinh) |
+| Custom query | `event.code:4720` |
+| Query language | Lucene |
+| Rule type | Query |
+| Schedule | Chạy mỗi 1 phút, look-back thêm 1 phút |
+| MITRE ATT&CK | Persistence (TA0003) → Create Account (T1136) → Local Account (T1136.001) |
+
+### Kết quả kiểm thử
+
+Chạy lần lượt hai bài test từ `attack-simulations/atomic-tests.md`:
+
+```powershell
+Invoke-AtomicTest T1136.001 -TestNumbers 4
+# chờ, kiểm tra, dọn dẹp, rồi:
+Invoke-AtomicTest T1136.001 -TestNumbers 5
+```
+
+Rule bắn **2 alert riêng biệt**, mỗi alert ứng với một lần tạo tài khoản:
+
+| Giờ | `user.target.name` | `user.name` | Risk score |
+|---|---|---|---|
+| 16:11:42.641 | `T1136.001_CMD` | `khang` | 21 |
+| 16:13:42.633 | `T1136.001_PowerShell` | `khang` | 21 |
+
+![Hai alert tạo tài khoản](../images/alerts/alert-t1136-fired.png)
+
+*Hình 4: Security, Alerts hiện 2 alert riêng biệt cho hai cách tạo tài khoản*
+
+![Chi tiết alert tạo tài khoản](../images/alerts/alert-t1136-detail.png)
+
+*Hình 5: Chi tiết alert, user.target.name đúng là tài khoản mới được tạo*
+
+Kết quả này xác nhận giả thuyết từ giai đoạn 3: rule dựa trên sự kiện hệ quả (Event 4720)
+**tổng quát hơn** rule dựa trên dòng lệnh, vì bắt được cả hai cách tạo tài khoản mà không
+cần viết riêng mẫu cho `net user` và `New-LocalUser`.
+
 ## Bảng so sánh trước và sau khi có rule
 
 | Kỹ thuật | Trước (giai đoạn 3) | Sau (giai đoạn 4) |
 |---|---|---|
 | T1110.001 Windows brute force | Không có alert | Có alert, Medium, risk score 47 |
+| T1136.001 Tạo tài khoản (cmd và PowerShell) | Không có alert | Có alert cho cả 2 cách, risk score 21 |
 
 ## Quan sát rút ra
 1. **Công cụ chuyển đổi tự động (sigma-cli) không thể tin tưởng hoàn toàn.** Pipeline ánh xạ
