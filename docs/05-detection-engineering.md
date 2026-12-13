@@ -202,12 +202,82 @@ Kết quả này xác nhận giả thuyết từ giai đoạn 3: rule dựa trê
 **tổng quát hơn** rule dựa trên dòng lệnh, vì bắt được cả hai cách tạo tài khoản mà không
 cần viết riêng mẫu cho `net user` và `New-LocalUser`.
 
+## Rule 3: Windows Account Added to Administrators Group (T1098)
+
+### Viết rule Sigma
+Giai đoạn 3 xác nhận mọi tài khoản mới đều tự động được thêm vào nhóm `Users`, cũng sinh
+Event 4732 giống hệt việc thêm vào nhóm `Administrators`. Nếu chỉ lọc `event.code: 4732`,
+rule sẽ báo nhầm ở mọi lần tạo tài khoản. Rule thêm điều kiện `group.name: Administrators` để
+chỉ bắt đúng hành vi nâng quyền. File đầy đủ tại
+[detections/sigma/win-admin-group-t1098.yml](../detections/sigma/win-admin-group-t1098.yml).
+
+### Chuyển đổi
+
+```powershell
+sigma convert -t lucene -f siem_rule_ndjson detections\sigma\win-admin-group-t1098.yml -s --without-pipeline -o detections\elastic\win-admin-group-t1098.ndjson
+```
+
+Lần này không gặp lỗi khi convert hay import, nhờ rút kinh nghiệm từ hai rule trước: sinh UUID
+bằng `[guid]::NewGuid()` ngay từ đầu, dùng cờ `-o` để ghi file UTF-8 không BOM.
+
+### Xác minh trường trước khi viết rule
+Trước khi viết, kiểm tra lại trong Discover bằng `event.code:4732` để xác nhận trường
+`group.name` tồn tại và phân biệt được hai giá trị `Administrators` và `Users`. Việc xác minh
+trước này giúp tránh lặp lại lỗi field sai tên như ở rule 1.
+
+### Cấu hình cuối cùng
+
+| Mục | Giá trị |
+|---|---|
+| Custom query | `event.code:4732 AND group.name:Administrators` |
+| Query language | Lucene |
+| Rule type | Query |
+| Severity | High, risk score 73 |
+| Schedule | Chạy mỗi 1 phút, look-back thêm 1 phút |
+| MITRE ATT&CK | Persistence (TA0003) → Account Manipulation (T1098) |
+
+### Kết quả kiểm thử: kiểm chứng khả năng tránh báo nhầm
+
+Chạy lại chuỗi lệnh T1098/T1087.001 từ giai đoạn 3:
+
+```powershell
+net user labtest "LabTest#12345" /add
+net localgroup administrators labtest /add
+net user
+whoami /all
+net localgroup administrators labtest /delete
+net user labtest /delete
+```
+
+Trong Discover, tìm `event.code:4732` cho ra **2 bản ghi**: một với `group.name: Administrators`
+(23:07:47), một với `group.name: Users` (23:07:41, sinh tự động khi tạo tài khoản `labtest`).
+
+![Hai bản ghi 4732 trong Discover](../images/logs/discover-4732-users-vs-admin.png)
+
+*Hình 6: Event 4732 sinh ra ở cả hai trường hợp: tự động (Users) và thủ công (Administrators)*
+
+Tuy nhiên, Security, Alerts chỉ bắn **1 alert**, đúng cho lần thêm vào `Administrators`:
+
+![Alert thêm vào nhóm Administrators](../images/alerts/alert-t1098-fired.png)
+
+*Hình 7: Chỉ một alert T1098 bắn ra, cùng lúc với alert T1136.001 của việc tạo tài khoản labtest*
+
+![Chi tiết alert T1098](../images/alerts/alert-t1098-detail.png)
+
+*Hình 8: group.name: Administrators xác nhận điều kiện lọc hoạt động đúng*
+
+Kết quả này chứng minh điều kiện `group.name: Administrators` **lọc chính xác**: rule không
+báo nhầm ở sự kiện tự động thêm vào nhóm `Users`, chỉ báo đúng hành vi nâng quyền thật sự.
+Đây là ví dụ cụ thể về việc viết rule phải dựa trên quan sát dữ liệu thật từ giai đoạn 3, thay
+vì chỉ lọc theo mã sự kiện.
+
 ## Bảng so sánh trước và sau khi có rule
 
 | Kỹ thuật | Trước (giai đoạn 3) | Sau (giai đoạn 4) |
 |---|---|---|
 | T1110.001 Windows brute force | Không có alert | Có alert, Medium, risk score 47 |
 | T1136.001 Tạo tài khoản (cmd và PowerShell) | Không có alert | Có alert cho cả 2 cách, risk score 21 |
+| T1098 Thêm vào nhóm Administrators | Không có alert | Có alert, High, risk score 73, không báo nhầm nhóm Users |
 
 ## Quan sát rút ra
 1. **Công cụ chuyển đổi tự động (sigma-cli) không thể tin tưởng hoàn toàn.** Pipeline ánh xạ

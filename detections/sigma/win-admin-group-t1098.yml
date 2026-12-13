@@ -1,0 +1,31 @@
+title: Windows Account Added to Administrators Group
+id: 5352b572-7cd7-4dcc-a51f-21231b5cd3b1
+status: experimental
+description: >
+  Phát hiện khi một tài khoản được thêm vào nhóm Administrators (Event 4732).
+  Giai đoạn 3 xác nhận mọi tài khoản mới đều tự động được thêm vào nhóm Users,
+  cũng sinh Event 4732, nên rule phải lọc riêng group.name là Administrators
+  để tránh báo nhầm ở mọi lần tạo tài khoản.
+references:
+  - https://attack.mitre.org/techniques/T1098/
+author: Lab cá nhân
+date: 2026/12/13
+tags:
+  - attack.persistence
+  - attack.privilege_escalation
+  - attack.t1098
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    event.code: 4732
+    group.name: Administrators
+  condition: selection
+level: high
+falsepositives:
+  - Quản trị viên hợp pháp nâng quyền cho một tài khoản mới theo quy trình được phê duyệt
+fields:
+  - host.name
+  - user.name
+  - group.name
