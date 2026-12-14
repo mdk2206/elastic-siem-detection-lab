@@ -1,0 +1,48 @@
+title: Linux SSH Login Failure (base event)
+id: e23423f6-4458-4f6c-97eb-3309c307795a
+status: experimental
+description: >
+  Một lần đăng nhập SSH thất bại trên Linux, lấy từ bản ghi sshd (event.action: ssh_login).
+  Không dùng bản ghi PAM (authentication_failure) vì giai đoạn 3 xác nhận bản ghi đó
+  không có user.name, dễ gây đếm trùng hoặc thiếu dữ liệu nhóm.
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+author: Lab cá nhân
+date: 2026/12/14
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+logsource:
+  product: linux
+  service: auth
+detection:
+  selection:
+    event.action: ssh_login
+    event.outcome: failure
+  condition: selection
+level: low
+---
+title: Linux SSH Brute Force
+id: ca1355d7-b98a-427b-bc56-0c792def2f56
+status: experimental
+description: >
+  Phát hiện nhiều lần đăng nhập SSH thất bại từ cùng một IP nguồn trong thời gian ngắn.
+  Giai đoạn 3 mô phỏng cả dò tài khoản không tồn tại lẫn dò mật khẩu tài khoản thật,
+  cả hai đều có event.action: ssh_login và source.ip ổn định, nên nhóm theo source.ip
+  bắt được cả hai kiểu tấn công bằng một rule duy nhất.
+correlation:
+  type: event_count
+  rules:
+    - e23423f6-4458-4f6c-97eb-3309c307795a
+  group-by:
+    - source.ip
+  timespan: 5m
+  condition:
+    gte: 5
+level: medium
+tags:
+  - attack.credential_access
+  - attack.t1110.001
+falsepositives:
+  - Người dùng tự gõ sai mật khẩu nhiều lần khi đăng nhập SSH từ xa
+  - Script hoặc công cụ tự động kết nối SSH lặp lại do cấu hình sai

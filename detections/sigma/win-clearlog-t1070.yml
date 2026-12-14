@@ -1,0 +1,28 @@
+title: Windows Security Log Cleared
+id: 3f26b294-9543-46f2-b980-4886d405b572
+status: experimental
+description: >
+  Phát hiện khi Security Event Log bị xóa (Event 1102). Đây là kỹ thuật xóa dấu vết
+  phổ biến sau khi tấn công. Giai đoạn 3 xác nhận sự kiện này được agent gửi về
+  Elasticsearch trước khi log cục bộ bị xóa, nên bằng chứng vẫn còn dù kẻ tấn công
+  đã xóa log trên máy nạn nhân.
+references:
+  - https://attack.mitre.org/techniques/T1070/001/
+author: Lab cá nhân
+date: 2026/12/14
+tags:
+  - attack.defense_evasion
+  - attack.t1070.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    event.code: 1102
+  condition: selection
+level: high
+falsepositives:
+  - Quản trị viên chủ động dọn log theo quy trình bảo trì đã được phê duyệt
+fields:
+  - host.name
+  - user.name

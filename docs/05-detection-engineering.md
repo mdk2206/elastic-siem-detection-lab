@@ -354,7 +354,177 @@ phân biệt được `net user` (liệt kê) với `net user ... /add` (tạo t
 quản trị hợp pháp (admin tự kiểm tra tài khoản của mình) vẫn còn cao và cần tinh chỉnh thêm ở
 giai đoạn 5, ví dụ loại trừ theo `user.name` của các tài khoản quản trị đã biết.
 
-## Bảng so sánh trước và sau khi có rule
+## Rule 5: Windows Security Log Cleared (T1070.001)
+
+### Bối cảnh
+Đây là rule cuối cùng của nhóm Windows. Dựa trên Event 1102, sự kiện được Windows ghi lại bất
+kể công cụ nào được dùng để xóa log (wevtutil, PowerShell, hay cách khác), nên ổn định hơn so
+với việc bắt theo dòng lệnh cụ thể (`wevtutil`). File đầy đủ tại
+[detections/sigma/win-clearlog-t1070.yml](../detections/sigma/win-clearlog-t1070.yml).
+
+### Viết rule Sigma và chuyển đổi
+Rule chỉ cần một điều kiện duy nhất:
+
+```yaml
+detection:
+  selection:
+    event.code: 1102
+  condition: selection
+```
+
+```powershell
+sigma convert -t lucene -f siem_rule_ndjson detections\sigma\win-clearlog-t1070.yml -s --without-pipeline -o detections\elastic\win-clearlog-t1070.ndjson
+```
+
+Rule import và chạy đúng ngay từ lần đầu, không gặp lỗi nào. Khác với bốn rule trước (lỗi BOM,
+UUID sai chuẩn, field group-by sai, truy vấn khớp sai cụm từ), rule này đơn giản và không cần
+đếm ngưỡng hay lọc theo trường phụ, nên không có bề mặt để phát sinh lỗi tương tự.
+
+### Cấu hình cuối cùng
+
+| Mục | Giá trị |
+|---|---|
+| Custom query | `event.code:1102` |
+| Query language | Lucene |
+| Rule type | Query |
+| Severity | High, risk score 73 |
+| Schedule | Chạy mỗi 1 phút, look-back thêm 1 phút |
+| MITRE ATT&CK | Defense Evasion (TA0005) → Indicator Removal (T1070) → Clear Windows Event Logs (T1070.001) |
+
+### Kết quả kiểm thử
+
+```powershell
+Get-Date
+wevtutil cl Security
+```
+
+Sau khoảng 1 phút, rule bắn đúng **1 alert**, High, risk score 73, `host.name: win-victim`,
+`user.name: khang`.
+
+![Alert xóa log đã bắn](../images/alerts/alert-t1070-fired.png)
+
+*Hình 12: Security, Alerts hiện một alert High cho việc xóa Security log*
+
+![Chi tiết alert xóa log](../images/alerts/alert-t1070-detail.png)
+
+*Hình 13: Chi tiết alert, user.name xác nhận người thực hiện hành vi*
+
+![Cấu hình rule hoàn chỉnh](../images/alerts/rule-t1070-config.png)
+
+*Hình 14: Cấu hình cuối cùng của rule T1070.001*
+
+### Quan sát
+Rule dựa trên sự kiện hệ quả đơn giản (chỉ một điều kiện, không cần group-by hay dò chuỗi dòng
+lệnh) là rule **ít rủi ro lỗi nhất** trong cả năm rule đã viết cho Windows. Điều này củng cố bài
+học xuyên suốt giai đoạn 4: ưu tiên sự kiện hệ quả ổn định hơn là dựa vào dòng lệnh hay trường
+phụ dễ sai lệch giữa các cách thực hiện khác nhau.
+
+Đến đây, cả năm kỹ thuật Windows mô phỏng ở giai đoạn 3 đều đã có rule phát hiện hoạt động.
+
+
+## Rule 6: Linux SSH Brute Force (T1110.001)
+
+### Bối cảnh
+Rule cuối cùng của giai đoạn 4, và là rule duy nhất cho Linux. Cách tiếp cận khác hẳn các rule
+Windows: không có `event.code`, phải dùng cặp `event.action`/`event.outcome`. Giai đoạn 3 xác
+nhận cả hai kiểu tấn công (dò tài khoản không tồn tại và dò mật khẩu tài khoản thật) đều có
+`event.action: ssh_login` và `source.ip` ổn định, nên một rule nhóm theo `source.ip` bắt được
+cả hai mà không cần phân biệt theo tài khoản. File đầy đủ tại
+[detections/sigma/linux-sshbruteforce-t1110.yml](../detections/sigma/linux-sshbruteforce-t1110.yml).
+
+Rule chỉ lọc bản ghi `event.action: ssh_login` (từ sshd), loại bỏ bản ghi
+`authentication_failure` (từ PAM) vì giai đoạn 3 đã xác nhận bản ghi đó không có `user.name`,
+tránh dữ liệu nhóm bị thiếu hoặc đếm sai.
+
+### Lỗi gặp phải khi import (lặp lại và sửa đúng lỗi của rule 1)
+
+#### Cấu trúc correlation không tương thích với import rule của Kibana
+- **Hiện tượng:** Import báo lỗi 400 — `query: Invalid input: expected string, received object`.
+- **Nguyên nhân:** `sigma convert` xuất rule đếm ngưỡng dưới dạng `"type": "query"` và gói cả
+  điều kiện lọc lẫn bộ đếm (`bool`, `aggs`) vào một object JSON bên trong trường `"query"`,
+  trong khi Kibana yêu cầu `"query"` phải là chuỗi ký tự thuần túy.
+- **Cách xử lý:** Chỉnh sửa tệp `.ndjson` theo đúng định dạng Threshold rule của Kibana, lưu ở
+  chuẩn UTF-8 không BOM, rồi import lại:
+  1. Đổi `"type": "query"` thành `"type": "threshold"`.
+  2. Thay object trong `"query"` bằng chuỗi Lucene thuần:
+     `"event.action:ssh_login AND event.outcome:failure"`.
+  3. Thêm khối đếm ngưỡng riêng: `"threshold": {"field": ["source.ip"], "value": 5}`.
+
+Đây là lỗi giống hệt lỗi gặp phải ở Rule 1 (Windows Brute Force). Việc nhận ra và sửa đúng ngay
+không cần dò lại từ đầu cho thấy giá trị của việc ghi lại quy trình xử lý lỗi chi tiết ở các
+rule trước.
+
+### Cấu hình cuối cùng
+
+| Mục | Giá trị |
+|---|---|
+| Custom query | `event.action:ssh_login AND event.outcome:failure` |
+| Query language | Lucene |
+| Rule type | Threshold |
+| Threshold | Results aggregated by `source.ip` >= 5 |
+| Schedule | Chạy mỗi 1 phút, look-back thêm 1 phút |
+| Severity | Medium, risk score 47 |
+| MITRE ATT&CK | Credential Access (TA0006) → Brute Force (T1110) → Password Guessing (T1110.001) |
+
+### Kết quả kiểm thử
+
+Gõ tay nhiều lần sai mật khẩu SSH từ máy thật tới `linux-victim`, theo cách đã dùng ở giai đoạn 3
+(OpenSSH Client trên Windows không nhận mật khẩu qua pipe, phải gõ tay):
+
+```powershell
+ssh nguoila@192.168.44.130
+```
+
+Sau khoảng 1 đến 2 phút, rule bắn **1 alert**, Medium, risk score 47,
+`kibana.alert.threshold_result.count: 8`, `source.ip: 192.168.44.1`.
+
+![Alert SSH brute force đã bắn](../images/alerts/alert-sshbruteforce-fired.png)
+
+*Hình 15: Security, Alerts hiện một alert Medium cho SSH brute force*
+
+![Chi tiết alert SSH brute force](../images/alerts/alert-sshbruteforce-detail.png)
+
+*Hình 16: threshold_result.count: 8, source.ip khớp đúng máy thật dùng để mô phỏng*
+
+![Cấu hình rule hoàn chỉnh](../images/alerts/rule-sshbruteforce-config.png)
+
+*Hình 17: Cấu hình cuối cùng, nhóm theo source.ip, ngưỡng >= 5*
+
+### Quan sát
+Vì rule nhóm theo `source.ip` thay vì `user.name`, nó phát hiện "có một nguồn đang brute force",
+không phân biệt tấn công nhắm vào tài khoản cụ thể nào. Đây là lựa chọn phù hợp cho trường hợp
+dò nhiều tài khoản khác nhau từ cùng một nguồn — kiểu tấn công brute force thực tế phổ biến hơn
+là chỉ dò một tài khoản duy nhất.
+
+## Kết luận chung cho giai đoạn 4
+
+Toàn bộ 6 kỹ thuật mô phỏng ở giai đoạn 3 đều đã có rule phát hiện hoạt động đúng trong Kibana.
+Quá trình viết 6 rule này rút ra một số nguyên tắc chung, áp dụng được cho mọi rule viết sau này:
+
+1. **Luôn xác minh field thật trong Discover trước khi viết rule**, không tin tưởng hoàn toàn
+   vào pipeline tự động của công cụ chuyển đổi. Rule 1 (brute force Windows) từng mất nhiều
+   vòng sửa lỗi vì tin vào field do pipeline `ecs_windows` tạo ra (`winlog.event_data.Computer`)
+   trong khi dữ liệu thật dùng `host.name`.
+2. **Ưu tiên sự kiện hệ quả (4720, 4722, 4732, 1102, ssh_login) hơn là dòng lệnh cụ thể**, vì
+   cùng một hành vi có thể thực hiện bằng nhiều cách khác nhau (net user vs New-LocalUser) nhưng
+   đều sinh ra cùng một sự kiện hệ quả. Rule dựa trên dòng lệnh chỉ nên dùng khi không có lựa
+   chọn nào khác (như T1087.001, kỹ thuật chỉ sinh Event 4688).
+3. **Một hành động có thể sinh nhiều bản ghi log** (net.exe gọi net1.exe; sshd và PAM cùng ghi
+   một lần thất bại), nên rule phải chọn đúng loại bản ghi để đếm, tránh đếm trùng hoặc đếm
+   thiếu do một số bản ghi không có đủ trường cần thiết.
+4. **Một sự kiện có thể xảy ra ở nhiều ngữ cảnh khác nhau** (Event 4732 vừa tự động khi tạo tài
+   khoản, vừa thủ công khi nâng quyền), nên rule phải thêm điều kiện phụ để phân biệt đúng ngữ
+   cảnh nguy hiểm, không chỉ dựa vào mã sự kiện.
+5. **Sinh UUID bằng công cụ (`[guid]::NewGuid()`), không tự gõ tay**, để tránh sai chuẩn
+   RFC 4122 khiến Kibana từ chối import.
+6. **Rule Correlation (Threshold) do `sigma-cli` xuất ra cần sửa tay** trước khi import, vì
+   công cụ gói cả điều kiện đếm vào trường `"query"` dạng object, không tương thích với định
+   dạng Kibana yêu cầu (`"query"` phải là string, điều kiện đếm nằm trong khối `"threshold"`
+   riêng). Lỗi này lặp lại giống hệt ở cả hai rule dùng Correlation (Rule 1 và Rule 6).
+7. **"Rule chạy thành công" không đồng nghĩa "rule đúng".** Execution results báo Succeeded
+   ngay cả khi field group-by sai hoàn toàn và không bao giờ bắn alert nào.
+
+### Bảng so sánh trước và sau khi có rule (đầy đủ)
 
 | Kỹ thuật | Trước (giai đoạn 3) | Sau (giai đoạn 4) |
 |---|---|---|
@@ -362,17 +532,9 @@ giai đoạn 5, ví dụ loại trừ theo `user.name` của các tài khoản q
 | T1136.001 Tạo tài khoản (cmd và PowerShell) | Không có alert | Có alert cho cả 2 cách, risk score 21 |
 | T1098 Thêm vào nhóm Administrators | Không có alert | Có alert, High, risk score 73, không báo nhầm nhóm Users |
 | T1087.001 Liệt kê tài khoản | Không có alert | Có alert cho whoami/net user, không báo nhầm lệnh tạo tài khoản |
-
-## Quan sát rút ra
-1. **Công cụ chuyển đổi tự động (sigma-cli) không thể tin tưởng hoàn toàn.** Pipeline ánh xạ
-   trường có thể dịch sai so với cấu trúc log thật của môi trường cụ thể, nên bước xác minh
-   bằng Discover trước khi tin vào field group-by là bắt buộc.
-2. **"Rule chạy thành công" không có nghĩa là "rule đúng".** Execution results báo Succeeded
-   ngay cả khi field group-by sai hoàn toàn, vì về mặt kỹ thuật câu truy vấn vẫn chạy được,
-   chỉ là không gom được nhóm nào thỏa điều kiện.
-3. **Cửa sổ thời gian của rule và thời điểm chạy tấn công phải khớp nhau khi kiểm thử**, đặc
-   biệt trong môi trường lab nơi muốn phản hồi nhanh bằng lịch quét ngắn.
+| T1070.001 Xóa Security log | Không có alert | Có alert, High, risk score 73 |
+| T1110.001 SSH brute force (Linux) | Không có alert | Có alert, Medium, risk score 47 |
 
 ## Bước tiếp theo
-- Viết rule cho T1136.001 (tạo tài khoản local), dùng Event 4720 làm sự kiện nền, vì giai đoạn 3
-  đã xác nhận cả hai cách tạo tài khoản (command prompt và PowerShell) đều sinh ra Event 4720.
+Giai đoạn 5: tinh chỉnh rule để giảm báo nhầm (đặc biệt T1087.001, vốn dễ trùng với hoạt động
+quản trị hợp pháp), và viết báo cáo tổng kết toàn bộ project.

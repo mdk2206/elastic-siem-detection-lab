@@ -56,7 +56,7 @@ Báo cáo đầy đủ: [docs/04-attack-simulation.md](docs/04-attack-simulation
 - [x] Giai đoạn 1: Dựng Elastic Stack
 - [x] Giai đoạn 2: Thu log từ Windows và Linux
 - [x] Giai đoạn 3: Mô phỏng tấn công (Windows và Linux)
-- [ ] Giai đoạn 4: Viết và kiểm thử rule
+- [x] Giai đoạn 4: Viết và kiểm thử rule (6/6 kỹ thuật có rule hoạt động)
 - [ ] Giai đoạn 5: Tinh chỉnh và báo cáo
 
 ## Công cụ
@@ -85,6 +85,8 @@ Các thư mục cho rule phát hiện và báo cáo tổng kết sẽ được b
 - [Thu log từ máy Windows và Linux](docs/03-log-onboarding.md)
 - [Mô phỏng tấn công trên Windows và Linux](docs/04-attack-simulation.md)
 - [Danh sách bài mô phỏng và cách chạy lại](attack-simulations/atomic-tests.md)
+- [Viết và kiểm thử rule phát hiện](docs/05-detection-engineering.md)
+- [Bảng ánh xạ rule và MITRE ATT&CK](detections/elastic/coverage-matrix.md)
 
 ## Lưu ý
 Toàn bộ thực hành diễn ra trong môi trường lab riêng, trên máy ảo do mình tự dựng.
