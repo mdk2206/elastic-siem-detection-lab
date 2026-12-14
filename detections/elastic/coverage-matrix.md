@@ -7,7 +7,7 @@ Theo dõi tiến độ viết rule cho từng kỹ thuật đã mô phỏng ở 
 | Brute force (Windows) | T1110.001 | SIGMA - Windows Brute Force Logon Failures (correlation) | Threshold | Hoạt động | Alert bắn đúng, risk score 47 |
 | Tạo tài khoản local | T1136.001 | SIGMA - Windows Local Account Created | Query | Hoạt động | Alert bắn cho cả 2 cách tạo (cmd và PowerShell), risk score 21 |
 | Thêm vào nhóm admin | T1098 | SIGMA - Windows Account Added to Administrators Group | Query | Hoạt động | Alert chỉ bắn cho nhóm Administrators, không báo nhầm nhóm Users, risk score 73 |
-| Liệt kê tài khoản | T1087.001 | — | — | Chưa làm | — |
+| Liệt kê tài khoản | T1087.001 | SIGMA - Windows Account Discovery Commands | Query | Hoạt động | 3 alert đúng (whoami, net user, net1 user), không báo nhầm lệnh /add |
 | Xóa Security log | T1070.001 | — | — | Chưa làm | — |
 | SSH brute force (Linux) | T1110.001 | — | — | Chưa làm | — |
 
@@ -48,3 +48,18 @@ Theo dõi tiến độ viết rule cho từng kỹ thuật đã mô phỏng ở 
   ghi nhận 2 bản ghi Event 4732 (Administrators và Users tự động), nhưng rule chỉ bắn 1 alert,
   đúng cho lần thêm vào Administrators. Xác nhận điều kiện `group.name` lọc chính xác, tránh
   báo nhầm ở mọi lần tạo tài khoản mới.
+
+### SIGMA - Windows Account Discovery Commands
+- **Index patterns:** `apm-*-transaction*`, `auditbeat-*`, `endgame-*`, `filebeat-*`, `logs-*`, `packetbeat-*`, `traces-apm*`, `winlogbeat-*`, `-*elastic-cloud-logs-*`
+- **Custom query:** `(event.code:4688 AND process.name:whoami.exe) OR (event.code:4688 AND process.command_line:*\ user* AND process.command_line:*net* AND (process.command_line:(*\"\ user OR *\ user)))`
+- **Query language:** Lucene
+- **Rule type:** Query
+- **Severity:** Low, risk score 21
+- **Schedule:** chạy mỗi 1 phút, look-back thêm 1 phút
+- **MITRE ATT&CK:** Discovery (TA0007) → Account Discovery (T1087) → Local Account (T1087.001)
+- **Kết quả kiểm thử:**
+  - Chạy `net user` và `whoami /all`: rule bắn đúng 3 alert (`whoami.exe`, `net1.exe` kết thúc
+    bằng "user", `net.exe` kết thúc bằng "user").
+  - Chạy `net user labtest2 "LabTest#99999" /add` rồi `/delete`: rule **không** bắn thêm alert
+    nào, xác nhận điều kiện phân biệt được lệnh liệt kê (không tham số) với lệnh tạo tài khoản
+    (có tham số) — chỉ rule T1136.001 (Local Account Created) bắn đúng cho hành vi tạo tài khoản.

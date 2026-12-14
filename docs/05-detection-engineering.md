@@ -271,6 +271,89 @@ báo nhầm ở sự kiện tự động thêm vào nhóm `Users`, chỉ báo đ
 Đây là ví dụ cụ thể về việc viết rule phải dựa trên quan sát dữ liệu thật từ giai đoạn 3, thay
 vì chỉ lọc theo mã sự kiện.
 
+## Rule 4: Windows Account Discovery Commands (T1087.001)
+
+### Bối cảnh
+Giai đoạn 3 xác nhận kỹ thuật này chỉ sinh Event 4688, không có sự kiện hệ quả riêng như các
+rule trước, nên rule bắt buộc dựa vào tiến trình và dòng lệnh. Đây cũng là kỹ thuật có nguy cơ
+báo nhầm cao nhất, vì quản trị viên hợp pháp cũng chạy `net user` và `whoami /all` thường xuyên.
+
+### Viết rule Sigma
+File đầy đủ tại
+[detections/sigma/win-account-discovery-t1087.yml](../detections/sigma/win-account-discovery-t1087.yml).
+Rule gồm hai nhánh gộp bằng `or`:
+- `selection_whoami`: `event.code: 4688` và `process.name: whoami.exe`.
+- `selection_netuser`: `event.code: 4688` kèm điều kiện trên `process.command_line` để chỉ bắt
+  `net user` hoặc `net1 user` **không có tham số**, loại trừ trường hợp có `/add`, `/delete`
+  hay tên tài khoản phía sau.
+
+### Lỗi gặp phải khi xác minh dữ liệu
+
+#### Truy vấn dò cụm từ không khớp vì dấu ngoặc kép trong dòng lệnh
+- **Hiện tượng:** Truy vấn `process.command_line : "whoami /all"` trong Discover trả về
+  "No results match your search criteria", dù chắc chắn đã chạy lệnh này nhiều lần ở giai đoạn 3.
+- **Nguyên nhân:** Giá trị thật của trường là `"C:\WINDOWS\system32\whoami.exe" /all` — có dấu
+  ngoặc kép bao quanh đường dẫn đầy đủ. Cụm từ chính xác `"whoami /all"` không khớp với chuỗi
+  này. Bỏ hẳn điều kiện command_line và lọc theo `process.name : "whoami.exe"` (trường keyword)
+  mới ra kết quả.
+- **Cách xử lý:** Với lệnh có đường dẫn đầy đủ cố định (whoami.exe), lọc theo `process.name` là
+  cách đáng tin cậy hơn thay vì dò chuỗi trong `process.command_line`.
+
+### Cấu hình cuối cùng
+
+| Mục | Giá trị |
+|---|---|
+| Custom query | `(event.code:4688 AND process.name:whoami.exe) OR (event.code:4688 AND process.command_line:*\ user* AND process.command_line:*net* AND (process.command_line:(*\"\ user OR *\ user)))` |
+| Query language | Lucene |
+| Rule type | Query |
+| Severity | Low, risk score 21 |
+| Schedule | Chạy mỗi 1 phút, look-back thêm 1 phút |
+| MITRE ATT&CK | Discovery (TA0007) → Account Discovery (T1087) → Local Account (T1087.001) |
+
+### Kết quả kiểm thử
+
+**Bước 1 — chạy lệnh liệt kê:**
+
+```powershell
+net user
+whoami /all
+```
+
+Rule bắn đúng **3 alert**: `whoami.exe` (parent `powershell.exe`), `net1.exe` (parent `net.exe`,
+do `net.exe` tự động gọi `net1.exe` bên dưới), và `net.exe` (parent `powershell.exe`).
+
+![Bốn alert, ba từ rule T1087.001](../images/alerts/alert-t1087-fired.png)
+
+*Hình 9: Ba alert liệt kê tài khoản cộng với một alert có sẵn từ rule T1136.001*
+
+![Chi tiết alert whoami](../images/alerts/alert-t1087-detail.png)
+
+*Hình 10: process.command_line xác nhận "C:\WINDOWS\system32\whoami.exe" /all*
+
+**Bước 2 — kiểm chứng không báo nhầm lệnh tạo tài khoản:**
+
+```powershell
+Get-Date
+net user labtest2 "LabTest#99999" /add
+net user labtest2 /delete
+```
+
+Kết quả: chỉ xuất hiện thêm **1 alert mới** từ rule **"SIGMA - Windows Local Account Created"**
+(rule T1136.001, đúng vai trò của nó vì đây là Event 4720). **Không có alert nào mới từ rule
+T1087.001.** Điều này xác nhận điều kiện lọc "không có tham số" hoạt động đúng: lệnh `net user`
+đơn thuần bị bắt, còn `net user labtest2 ... /add` thì không.
+
+![Cấu hình rule hoàn chỉnh](../images/alerts/rule-t1087-config.png)
+
+*Hình 11: Cấu hình cuối cùng của rule T1087.001*
+
+### Quan sát
+Rule này minh họa rõ sự đánh đổi giữa độ nhạy và false positive đã dự đoán từ giai đoạn 3: để
+phân biệt được `net user` (liệt kê) với `net user ... /add` (tạo tài khoản), rule phải viết
+điều kiện dựa trên **cấu trúc câu lệnh** chứ không chỉ mã sự kiện. Mức độ báo nhầm với hoạt động
+quản trị hợp pháp (admin tự kiểm tra tài khoản của mình) vẫn còn cao và cần tinh chỉnh thêm ở
+giai đoạn 5, ví dụ loại trừ theo `user.name` của các tài khoản quản trị đã biết.
+
 ## Bảng so sánh trước và sau khi có rule
 
 | Kỹ thuật | Trước (giai đoạn 3) | Sau (giai đoạn 4) |
@@ -278,6 +361,7 @@ vì chỉ lọc theo mã sự kiện.
 | T1110.001 Windows brute force | Không có alert | Có alert, Medium, risk score 47 |
 | T1136.001 Tạo tài khoản (cmd và PowerShell) | Không có alert | Có alert cho cả 2 cách, risk score 21 |
 | T1098 Thêm vào nhóm Administrators | Không có alert | Có alert, High, risk score 73, không báo nhầm nhóm Users |
+| T1087.001 Liệt kê tài khoản | Không có alert | Có alert cho whoami/net user, không báo nhầm lệnh tạo tài khoản |
 
 ## Quan sát rút ra
 1. **Công cụ chuyển đổi tự động (sigma-cli) không thể tin tưởng hoàn toàn.** Pipeline ánh xạ

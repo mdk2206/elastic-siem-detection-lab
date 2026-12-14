@@ -1,0 +1,43 @@
+title: Windows Account Discovery Commands
+id: 4d1293d3-2405-4f44-b72c-c2235a919d9d
+status: experimental
+description: >
+  Phát hiện khi lệnh liệt kê tài khoản hoặc quyền được chạy (whoami /all, hoặc
+  net user / net localgroup administrators không tham số). Giai đoạn 3 xác nhận
+  kỹ thuật này chỉ sinh Event 4688, không có sự kiện hệ quả riêng, nên rule bắt
+  buộc dựa vào tiến trình và dòng lệnh. Dữ liệu thật cho thấy process.command_line
+  có dạng "C:\WINDOWS\system32\whoami.exe" /all, nên whoami được lọc theo
+  process.name thay vì dò chuỗi "whoami /all" không khớp cấu trúc có dấu ngoặc.
+references:
+  - https://attack.mitre.org/techniques/T1087/001/
+author: Lab cá nhân
+date: 2026/12/13
+modified: 2026/12/13
+tags:
+  - attack.discovery
+  - attack.t1087.001
+logsource:
+  product: windows
+  service: security
+detection:
+  selection_whoami:
+    event.code: 4688
+    process.name: whoami.exe
+  selection_netuser:
+    event.code: 4688
+    process.command_line|contains: ' user'
+    process.command_line|contains|all:
+      - 'net'
+    process.command_line|endswith:
+      - '" user'
+      - ' user'
+  condition: selection_whoami or selection_netuser
+level: low
+falsepositives:
+  - Quản trị viên kiểm tra tài khoản hoặc quyền của chính mình trong quá trình làm việc thường ngày
+  - Script quản trị tự động chạy whoami để ghi log phiên làm việc
+fields:
+  - host.name
+  - user.name
+  - process.name
+  - process.command_line
