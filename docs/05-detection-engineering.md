@@ -535,6 +535,84 @@ Quá trình viết 6 rule này rút ra một số nguyên tắc chung, áp dụn
 | T1070.001 Xóa Security log | Không có alert | Có alert, High, risk score 73 |
 | T1110.001 SSH brute force (Linux) | Không có alert | Có alert, Medium, risk score 47 |
 
+## Tinh chỉnh rule: giảm báo nhầm cho T1087.001 (giai đoạn 5)
+
+### Mục tiêu
+Rule "SIGMA - Windows Account Discovery Commands" có nguy cơ báo nhầm cao nhất trong 6 rule,
+vì quản trị viên hợp pháp (`khang`, tài khoản duy nhất trong lab) cũng chạy `whoami /all` và
+`net user` thường xuyên. Mục tiêu là loại trừ hành vi quen thuộc của tài khoản đã xác minh,
+trong khi vẫn giữ khả năng phát hiện nếu tài khoản khác chạy các lệnh này.
+
+### Cách thực hiện
+Dùng tính năng **Rule exceptions** có sẵn trong Kibana, không cần sửa lại Sigma rule:
+
+1. Mở rule, tab **Rule exceptions**, bấm **Add rule exception**.
+2. Điều kiện: `user.name IS khang`.
+3. Tên: "Loại trừ tài khoản quản trị viên đã xác minh".
+
+![Rule exception đã tạo](../images/alerts/rule-t1087-exception.png)
+
+*Hình 18: Exception user.name IS khang, áp dụng cho 1 rule*
+
+### Kiểm chứng 1: tài khoản đã loại trừ không còn bị báo
+Chạy trực tiếp lệnh liệt kê bằng chính tài khoản `khang`, không qua trung gian:
+
+```powershell
+Get-Date
+whoami /all
+```
+
+Sau 2 phút, Security → Alerts không có alert mới nào từ rule T1087.001, dù Event 4688 của lần
+chạy này vẫn về Kibana bình thường. Exception loại trừ đúng tài khoản đã khai báo.
+
+### Kiểm chứng 2: tài khoản khác vẫn bị phát hiện
+Để xác nhận exception không làm rule mất khả năng phát hiện hoàn toàn, tạo tài khoản thử và
+chạy lệnh liệt kê dưới quyền tài khoản đó bằng `runas`:
+
+```powershell
+net user tester1 "Tester#123" /add
+net localgroup "Remote Desktop Users" tester1 /add
+runas /user:tester1 "whoami /all"
+```
+
+Rule vẫn bắn alert cho lần thực thi này, với một điểm đáng chú ý: `user.name` trong log không
+phải `tester1` mà là `WIN-VICTIM$` (tài khoản máy).
+
+![Alert từ lệnh chạy qua runas](../images/alerts/alert-t1087-after-tuning.png)
+
+*Hình 19: Alert bắn ra khi chạy whoami /all qua runas dưới quyền tester1, user.name ghi nhận là WIN-VICTIM$*
+
+**Phân tích:** khi dùng `runas` để thực thi lệnh dưới một tài khoản khác, Windows ghi Event 4688
+với `user.name` phản ánh ngữ cảnh tiến trình cha theo token hệ thống, không phải tài khoản đích
+(`tester1`) hay tài khoản gọi lệnh (`khang`). Vì giá trị này khác điều kiện exception, rule vẫn
+báo đúng — xác nhận exception chỉ loại trừ chính xác những gì đã khai báo, không ảnh hưởng tới
+các ngữ cảnh khác.
+
+(Dọn dẹp: `net user tester1 /delete`.)
+
+### Bảng tổng hợp kết quả tinh chỉnh
+
+| Tình huống | user.name trong log | Kết quả |
+|---|---|---|
+| `khang` chạy trực tiếp `whoami /all` | `khang` | Không bắn alert (đã loại trừ) |
+| `tester1` chạy `whoami /all` qua `runas` | `WIN-VICTIM$` | Vẫn bắn alert (chưa được loại trừ) |
+
+### Quan sát
+Hai kiểm chứng xác nhận exception hoạt động chính xác theo thiết kế: loại trừ đúng tài khoản
+đã khai báo, không làm giảm khả năng phát hiện ở các ngữ cảnh khác. Đồng thời, kiểm chứng 2 hé
+lộ một giới hạn thực tế đáng ghi nhận: **trường `user.name` trong log không phải lúc nào cũng
+phản ánh đúng tài khoản thực hiện thao tác**, đặc biệt khi có cơ chế đổi ngữ cảnh tiến trình
+như `runas`. Một kẻ tấn công hiểu điều này có thể cố tình dùng `runas` hoặc cơ chế tương tự để
+khiến log ghi nhận dưới tài khoản máy thay vì tài khoản thật, làm giảm hiệu quả của các rule
+dựa trên `user.name`.
+
+Hướng tinh chỉnh toàn diện hơn cho một hệ thống thực tế, vượt ra ngoài phạm vi của lab:
+- Kết hợp thêm điều kiện về `process.parent.name` để nhận diện chính xác hơn ngữ cảnh thực thi.
+- Dùng danh sách cho phép (allowlist) ở mức rule thay vì exception đơn lẻ, nếu có nhiều tài
+  khoản quản trị cần loại trừ.
+- Giám sát riêng các lần chạy dưới tài khoản máy (`$`) hoặc qua `runas`, vì đây có thể là dấu
+  hiệu của kỹ thuật né tránh phát hiện theo tài khoản người dùng, đáng điều tra thêm thay vì
+  chỉ xem là nhiễu cần loại trừ.
+
 ## Bước tiếp theo
-Giai đoạn 5: tinh chỉnh rule để giảm báo nhầm (đặc biệt T1087.001, vốn dễ trùng với hoạt động
-quản trị hợp pháp), và viết báo cáo tổng kết toàn bộ project.
+Tổng kết toàn bộ project trong [docs/06-results.md](06-results.md).

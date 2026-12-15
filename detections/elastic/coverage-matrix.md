@@ -7,7 +7,7 @@ Theo dõi tiến độ viết rule cho từng kỹ thuật đã mô phỏng ở 
 | Brute force (Windows) | T1110.001 | SIGMA - Windows Brute Force Logon Failures (correlation) | Threshold | Hoạt động | Alert bắn đúng, Medium, risk score 47, threshold_result.count: 10 |
 | Tạo tài khoản local | T1136.001 | SIGMA - Windows Local Account Created | Query | Hoạt động | Alert bắn cho cả 2 cách tạo (cmd và PowerShell), risk score 21 |
 | Thêm vào nhóm admin | T1098 | SIGMA - Windows Account Added to Administrators Group | Query | Hoạt động | Chỉ bắn khi group.name là Administrators, không báo nhầm nhóm Users, High, risk score 73 |
-| Liệt kê tài khoản | T1087.001 | SIGMA - Windows Account Discovery Commands | Query | Hoạt động | 3 alert đúng (whoami, net user, net1 user), không báo nhầm lệnh tạo tài khoản có tham số |
+| Liệt kê tài khoản | T1087.001 | SIGMA - Windows Account Discovery Commands | Query | Hoạt động, đã tinh chỉnh | 3 alert đúng (whoami, net user, net1 user), không báo nhầm lệnh tạo tài khoản có tham số |
 | Xóa Security log | T1070.001 | SIGMA - Windows Security Log Cleared | Query | Hoạt động | Alert bắn đúng 1 lần, High, risk score 73, không gặp lỗi kỹ thuật nào |
 | SSH brute force (Linux) | T1110.001 | SIGMA - Linux SSH Brute Force | Threshold (correlation) | Hoạt động | Alert bắn đúng, Medium, risk score 47, threshold_result.count: 8, group theo source.ip |
 
